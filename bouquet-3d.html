@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>For My Girl</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #000; overflow: hidden; }
+  body { font-family: Georgia, "Times New Roman", serif; color: #f6dfe4; }
+  #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+
+  .message {
+    position: fixed; left: 0; right: 0; bottom: 8vh; text-align: center; pointer-events: none;
+    opacity: 0; transform: translateY(12px); transition: opacity 2.4s ease, transform 2.4s ease;
+  }
+  .message.show { opacity: 1; transform: none; }
+  .message p { transition: opacity .9s ease; font-size: clamp(1.4rem, 4.2vw, 2.8rem); font-style: italic; line-height: 1.5; text-shadow: 0 0 18px rgba(233,138,160,.45); }
+  .message span { display: block; }
+  .message span:nth-child(2) { font-size: .85em; opacity: .9; }
+  .message span:nth-child(3) { font-size: .7em; opacity: .75; }
+
+  .controls {
+    position: fixed; top: 16px; right: 16px; z-index: 5; display: flex; gap: 8px; align-items: center;
+    flex-wrap: wrap; justify-content: flex-end; font-family: system-ui, sans-serif; font-size: 13px;
+  }
+  .controls button, .controls label {
+    background: rgba(20,10,14,.6); color: #f6dfe4; border: 1px solid rgba(233,138,160,.35);
+    border-radius: 999px; padding: 7px 14px; cursor: pointer; backdrop-filter: blur(4px);
+  }
+  .controls button:disabled { opacity: .4; cursor: default; }
+  .controls button:focus-visible, .controls label:focus-within { outline: 2px solid #e98aa0; outline-offset: 2px; }
+  .controls input[type="file"] { display: none; }
+  .track-name { color: rgba(246,223,228,.6); max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<canvas id="scene" aria-label="3D pink tulip bouquet"></canvas>
+
+<div class="message" id="msg" aria-live="polite">
+  <p id="line"></p>
+</div>
+
+<div class="controls">
+  <label for="songFile">Choose song</label>
+  <input type="file" id="songFile" accept="audio/*" />
+  <span class="track-name" id="trackName">No song selected</span>
+  <button id="melodyBtn" type="button">Play melody</button>
+  <button id="playBtn" type="button" disabled>Play</button>
+  <button id="replayBtn" type="button">Replay</button>
+</div>
+
+<audio id="audio" loop preload="auto"></audio>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(() => {
+  const canvas = document.getElementById('scene');
+  const msg = document.getElementById('msg');
+  const audio = document.getElementById('audio');
+  const songFile = document.getElementById('songFile');
+  const trackName = document.getElementById('trackName');
+  const playBtn = document.getElementById('playBtn');
+  const replayBtn = document.getElementById('replayBtn');
+
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setClearColor(0x000000, 1);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(35, 1, 1, 2000);
+  camera.position.set(0, 0, 560);
+  camera.lookAt(0, 0, 0);
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  const color = h => new THREE.Color(h);
+
+  const PINKS = ['#e98aa0', '#d86b88', '#c0506f', '#b8415f', '#f3a6b8'].map(color);
+  const PINKS_LIGHT = ['#ffd0dc', '#f7c3cf', '#f3a6b8'].map(color);
+  const WRAP = ['#e4c59e', '#d8b48a', '#c49e74', '#a98460'].map(color);
+  const GREEN = ['#56963f', '#3f7a3a', '#2f5e2c'].map(color);
+  const RIBBON = ['#e8a2a2', '#d98b8b', '#c57575'].map(color);
+
+  // Build target points in 3D. Y is UP here: the heads sit at the top,
+  // the wrap flares out at the top, and the stems are tied at the bottom.
+  const targets = [];   // {x,y,z,c}
+  function add(x, y, z, c) { targets.push({ x, y, z, c }); }
+
+  // Wrapping paper: narrow at the bottom, flared wide at the top
+  for (let i = 0; i < 7000; i++) {
+    const t = Math.random();
+    const y = -95 + t * 150;
+    const r = 24 + 88 * Math.pow(t, 1.1) + rand(-2, 2);
+    const a = Math.random() * Math.PI * 2;
+    add(Math.cos(a) * r, y, Math.sin(a) * r, pick(WRAP));
+  }
+
+  // Wrap pinch and base at the bottom
+  for (let i = 0; i < 1800; i++) {
+    const t = Math.random();
+    const y = -175 + t * 80;
+    const r = 12 + 10 * Math.sin(Math.PI * t);
+    const a = Math.random() * Math.PI * 2;
+    add(Math.cos(a) * r, y, Math.sin(a) * r, pick(WRAP));
+  }
+
+  // Ribbon bow tied at the pinch, with two tails
+  for (let i = 0; i < 500; i++) {
+    const side = Math.random() < 0.5 ? -1 : 1;
+    const a = Math.random() * Math.PI * 2;
+    add(side * 20 + Math.cos(a) * 12, -92 + Math.sin(a) * 7, Math.sin(a) * 9, pick(RIBBON));
+  }
+  for (let i = 0; i < 300; i++) {
+    const t = Math.random();
+    const side = Math.random() < 0.5 ? -1 : 1;
+    add(side * (4 * t + 14 * (1 - t)) * 1.2 + rand(-1.5, 1.5), -100 - t * 55, rand(-3, 3), pick(RIBBON));
+  }
+
+  // Stems: green curves rising from the bow up to each tulip head
+  const heads = [];
+  for (let h = 0; h < 28; h++) {
+    const ang = rand(0, Math.PI * 2);
+    const rad = Math.pow(Math.random(), 0.6) * 80;
+    const hx = Math.cos(ang) * rad;
+    const hz = Math.sin(ang) * rad;
+    const hy = 75 + rand(0, 55) - rad * 0.25;
+    heads.push({ x: hx, y: hy, z: hz });
+    for (let i = 0; i < 70; i++) {
+      const t = i / 70;
+      add(hx * t * 0.35 + rand(-1, 1), -92 + (hy - (-92)) * t, hz * t * 0.35 + rand(-1, 1), pick(GREEN));
+    }
+  }
+
+  // Tulip heads: cups that open upward, with a brighter top edge
+  for (const hd of heads) {
+    const r = rand(17, 23);
+    for (let i = 0; i < 220; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const d = Math.sqrt(Math.random());
+      const lx = Math.cos(a) * d * r;
+      const lz = Math.sin(a) * d * r;
+      const ly = (1 - d * d) * r * 0.8 + r * 0.15;
+      const c = ly > r * 0.55 ? pick(PINKS_LIGHT) : pick(PINKS);
+      add(hd.x + lx, hd.y + ly, hd.z + lz, c);
+    }
+  }
+
+  const N = targets.length;
+  const geometry = new THREE.BufferGeometry();
+  const positions = new Float32Array(N * 3);
+  const colors = new Float32Array(N * 3);
+  const startPos = new Float32Array(N * 3);
+  const delays = new Float32Array(N);
+  const durs = new Float32Array(N);
+  const phases = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    const t = targets[i];
+    colors[i * 3] = t.c.r; colors[i * 3 + 1] = t.c.g; colors[i * 3 + 2] = t.c.b;
+    // Start scattered below and in front, like the burst in the video
+    startPos[i * 3] = rand(-120, 120);
+    startPos[i * 3 + 1] = rand(-340, -240);
+    startPos[i * 3 + 2] = rand(-60, 60);
+    delays[i] = rand(0, 1.8);
+    durs[i] = rand(1.6, 2.4);
+    phases[i] = Math.random() * Math.PI * 2;
+  }
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  const material = new THREE.PointsMaterial({
+    size: 3.6, vertexColors: true, transparent: true, opacity: 0.95, sizeAttenuation: true, depthWrite: false,
+  });
+  const bouquet = new THREE.Points(geometry, material);
+  bouquet.position.y = 0;
+  scene.add(bouquet);
+
+  // Light rays from above
+  const rayMat = new THREE.MeshBasicMaterial({ color: 0xffd2aa, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+  const rays = [];
+  for (let i = 0; i < 5; i++) {
+    const geo = new THREE.PlaneGeometry(40, 900);
+    const m = new THREE.Mesh(geo, rayMat);
+    m.position.set(0, 160, -120 - i * 6);
+    m.rotation.z = (i - 2) * 0.22;
+    scene.add(m);
+    rays.push(m);
+  }
+
+  // Falling petals
+  const PETAL_N = 120;
+  const petalPos = new Float32Array(PETAL_N * 3);
+  const petalSpeed = new Float32Array(PETAL_N);
+  for (let i = 0; i < PETAL_N; i++) {
+    petalPos[i * 3] = rand(-380, 380);
+    petalPos[i * 3 + 1] = rand(-260, 320);
+    petalPos[i * 3 + 2] = rand(-150, 150);
+    petalSpeed[i] = rand(0.3, 0.9);
+  }
+  const petalGeo = new THREE.BufferGeometry();
+  petalGeo.setAttribute('position', new THREE.BufferAttribute(petalPos, 3));
+  const petalMat = new THREE.PointsMaterial({ size: 5, color: 0xe98aa0, transparent: true, opacity: 0.6, depthWrite: false });
+  const petals = new THREE.Points(petalGeo, petalMat);
+  scene.add(petals);
+
+  function resize() {
+    const w = window.innerWidth, h = window.innerHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    // Keep the bouquet fully in frame on narrow screens
+    camera.position.z = w / h < 0.8 ? 700 : 560;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize', resize);
+  resize();
+
+  const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
+  let startTime = 0;
+  let assembled = false;
+
+  function start() {
+    startTime = performance.now();
+    assembled = false;
+    msg.classList.remove('show');
+    clearInterval(lineTimer);
+    requestAnimationFrame(loop);
+  }
+
+  function loop(now) {
+    const t = (now - startTime) / 1000;
+    const pos = geometry.attributes.position.array;
+
+    for (let i = 0; i < N; i++) {
+      const tg = targets[i];
+      let x, y, z;
+      const d = delays[i];
+      if (t < d) {
+        x = startPos[i * 3]; y = startPos[i * 3 + 1]; z = startPos[i * 3 + 2];
+      } else {
+        const k = Math.min(1, (t - d) / durs[i]);
+        const e = easeOutCubic(k);
+        x = startPos[i * 3] + (tg.x - startPos[i * 3]) * e;
+        y = startPos[i * 3 + 1] + (tg.y - startPos[i * 3 + 1]) * e;
+        z = startPos[i * 3 + 2] + (tg.z - startPos[i * 3 + 2]) * e;
+      }
+      if (t > 3.6) {
+        // Tiny breathing motion once formed
+        const ph = phases[i];
+        x += Math.sin(t * 1.2 + ph) * 0.6;
+        y += Math.cos(t * 1.1 + ph) * 0.6;
+      }
+      pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+    }
+    geometry.attributes.position.needsUpdate = true;
+
+    // Slow turn of the bouquet, like a bouquet being rotated in a hand
+    bouquet.rotation.y = Math.sin(t * 0.35) * 0.45;
+    bouquet.position.y = 0;
+
+    // Rays fade in as the bouquet forms
+    rayMat.opacity = Math.min(0.12, Math.max(0, (t - 1.5) / 2) * 0.12);
+    rays.forEach((r, i) => { r.rotation.z = (i - 2) * 0.22 + Math.sin(t * 0.25 + i) * 0.06; });
+
+    // Petals drift down and wrap around
+    for (let i = 0; i < PETAL_N; i++) {
+      petalPos[i * 3 + 1] -= petalSpeed[i];
+      petalPos[i * 3] += Math.sin(petalPos[i * 3 + 1] * 0.02 + i) * 0.25;
+      if (petalPos[i * 3 + 1] < -280) petalPos[i * 3 + 1] = 320;
+    }
+    petalGeo.attributes.position.needsUpdate = true;
+
+    if (!assembled && t >= 3.6) {
+      assembled = true;
+      msg.classList.add('show');
+      showLines();
+    }
+
+    renderer.render(scene, camera);
+    requestAnimationFrame(loop);
+  }
+
+  // Love lines, shown one after another once the bouquet has formed
+  const LINES = [
+    'I love you, my woman',
+    'my little girl',
+    'my wife',
+    'the most beautiful woman in my life',
+    'I love you more than words can say',
+  ];
+  const lineEl = document.getElementById('line');
+  let lineTimer = null;
+  function showLines() {
+    let i = 0;
+    const next = () => {
+      lineEl.style.opacity = 0;
+      setTimeout(() => {
+        lineEl.textContent = LINES[i % LINES.length];
+        lineEl.style.opacity = 1;
+        i++;
+      }, 900);
+    };
+    next();
+    clearInterval(lineTimer);
+    lineTimer = setInterval(next, 4200);
+  }
+
+
+  // ---- Original romantic melody, generated in the browser (no audio file) ----
+  // Eight-bar loop in C: Cmaj7 - Am7 - Dm7 - G7 - C - Fmaj7 - Em7 - G7,
+  // with a singable phrase, a bass line, and a soft piano-like tone with reverb.
+  let actx = null, reverbIn = null, session = null, melodyTimer = null, melodyOn = false;
+  const melodyBtn = document.getElementById('melodyBtn');
+
+  const EIGHTH = 60 / 66 / 2;      // 66 BPM, eighth notes
+  const BAR = EIGHTH * 8;
+  const LOOP = BAR * 8;
+
+  // Each bar: chord voicing (pad), bass root, and melody as [freq, eighths] pairs (0 = rest)
+  const BARS = [
+    { pad: [261.63, 329.63, 392.00, 493.88], bass: 130.81,
+      mel: [[659.25,2],[587.33,1],[523.25,1],[587.33,2],[392.00,2]] },
+    { pad: [220.00, 261.63, 329.63, 392.00], bass: 110.00,
+      mel: [[440.00,2],[523.25,1],[493.88,1],[440.00,2],[329.63,2]] },
+    { pad: [293.66, 349.23, 440.00, 523.25], bass: 146.83,
+      mel: [[349.23,2],[440.00,1],[392.00,1],[349.23,2],[293.66,2]] },
+    { pad: [392.00, 493.88, 587.33, 698.46], bass: 98.00,
+      mel: [[493.88,2],[587.33,2],[523.25,2],[493.88,2]] },
+    { pad: [261.63, 329.63, 392.00, 523.25], bass: 130.81,
+      mel: [[392.00,2],[659.25,2],[523.25,2],[587.33,2]] },
+    { pad: [349.23, 440.00, 523.25, 659.25], bass: 174.61,
+      mel: [[440.00,2],[523.25,1],[698.46,1],[659.25,2],[587.33,2]] },
+    { pad: [329.63, 392.00, 493.88, 587.33], bass: 164.81,
+      mel: [[392.00,2],[493.88,2],[659.25,2],[587.33,2]] },
+    { pad: [392.00, 493.88, 587.33, 698.46], bass: 98.00,
+      mel: [[587.33,2],[523.25,2],[493.88,2],[392.00,2]] },
+  ];
+
+  function makeReverb(ctx) {
+    const len = ctx.sampleRate * 2.6;
+    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const d = buf.getChannelData(c);
+      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.8);
+    }
+    const conv = ctx.createConvolver();
+    conv.buffer = buf;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.35;
+    conv.connect(wet).connect(ctx.destination);
+    return conv;
+  }
+
+  // Piano-like note: a few harmonics with a soft attack and a long decay
+  function note(dest, freq, when, dur, vol) {
+    const partials = [[1, 1], [2, 0.35], [3, 0.12], [4, 0.05]];
+    partials.forEach(([mult, amp]) => {
+      const o = actx.createOscillator();
+      const g = actx.createGain();
+      o.type = 'sine';
+      o.frequency.value = freq * mult;
+      const peak = vol * amp;
+      g.gain.setValueAtTime(0.0001, when);
+      g.gain.linearRampToValueAtTime(peak, when + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+      o.connect(g).connect(dest);
+      o.start(when);
+      o.stop(when + dur + 0.05);
+    });
+  }
+
+  function scheduleLoop(t0, dest) {
+    BARS.forEach((bar, bi) => {
+      const barStart = t0 + bi * BAR;
+      // Bass on the downbeat, a little softer
+      note(dest, bar.bass, barStart, BAR * 0.95, 0.10);
+      // Soft pad chord across the bar, with tiny humanising offsets
+      bar.pad.forEach(f => note(dest, f, barStart + Math.random() * 0.02, BAR * 0.98, 0.035));
+      // Melody
+      let t = barStart;
+      bar.mel.forEach(([f, n]) => {
+        const dur = n * EIGHTH;
+        if (f) {
+          const jitter = (Math.random() - 0.5) * 0.012;
+          note(dest, f, t + jitter, Math.min(dur * 1.9, 2.2), 0.16 * (0.9 + Math.random() * 0.2));
+        }
+        t += dur;
+      });
+    });
+  }
+
+  function startMelody() {
+    if (!actx) {
+      actx = new (window.AudioContext || window.webkitAudioContext)();
+      reverbIn = makeReverb(actx);
+    }
+    if (actx.state === 'suspended') actx.resume();
+    // Each play session gets its own master gain, so stopping can fade it out cleanly
+    const master = actx.createGain();
+    master.gain.value = 1;
+    master.connect(reverbIn);
+    master.connect(actx.destination);
+    session = master;
+    melodyOn = true;
+    melodyBtn.textContent = 'Stop melody';
+
+    const first = actx.currentTime + 0.1;
+    scheduleLoop(first, master);
+    let nextStart = first + LOOP;
+    melodyTimer = setInterval(() => {
+      if (!melodyOn) return;
+      scheduleLoop(nextStart, master);
+      nextStart += LOOP;
+    }, (LOOP - 0.5) * 1000);
+  }
+
+  function stopMelody() {
+    melodyOn = false;
+    melodyBtn.textContent = 'Play melody';
+    clearInterval(melodyTimer);
+    if (session) {
+      const m = session;
+      session = null;
+      m.gain.setTargetAtTime(0, actx.currentTime, 0.15);
+      setTimeout(() => m.disconnect(), 1200);
+    }
+  }
+
+  melodyBtn.addEventListener('click', () => { melodyOn ? stopMelody() : startMelody(); });
+
+  replayBtn.addEventListener('click', start);
+
+  // Song: pick a file from your own device. No audio is bundled with this page.
+  songFile.addEventListener('change', () => {
+    const file = songFile.files[0];
+    if (!file) return;
+    if (melodyOn) stopMelody();
+    audio.src = URL.createObjectURL(file);
+    trackName.textContent = file.name;
+    playBtn.disabled = false;
+    audio.play().then(() => { playBtn.textContent = 'Pause'; }).catch(() => { playBtn.textContent = 'Play'; });
+  });
+  playBtn.addEventListener('click', () => {
+    if (audio.paused) { audio.play(); playBtn.textContent = 'Pause'; }
+    else { audio.pause(); playBtn.textContent = 'Play'; }
+  });
+
+  start();
+})();
+</script>
+</body>
+</html>
